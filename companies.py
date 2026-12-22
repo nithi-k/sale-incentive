@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 import incentive as core
+from i18n import Msg, t
 
 SETTINGS_DIR = Path(__file__).resolve().parent / "data" / "company_settings"
 # บริษัทที่ใช้กฎแบบ CBG (Type × Margin Tier + New Product) — อัตราของแต่ละบริษัทแยกกัน
@@ -69,8 +70,9 @@ def table_specs(code):
     if code in CBG_RULES:
         return [
             ("type_tier", "Commission % ตาม Type × Tier",
-             "NC = ลูกค้าไม่มีบิลใน 2 ปีปฏิทินก่อนหน้า · OCNP = ลูกค้าเก่าซื้อ P-line ภายใน 2 ปีนับจากวันที่ซื้อ P-line นั้นครั้งแรก "
-             "(ดูประวัติจากทั้งไฟล์ — ควรมีข้อมูลย้อนหลังยาวพอ) · OCOP = ลูกค้าเก่าที่เหลือ", True, ["Type"]),
+             "New Customer (NC) = ลูกค้าไม่มีบิลใน 2 ปีปฏิทินก่อนหน้า · "
+             "Old Customer New Product (OCNP) = ลูกค้าเก่าซื้อ P-line ภายใน 2 ปีนับจากวันที่ซื้อ P-line นั้นครั้งแรก "
+             "(ดูประวัติจากทั้งไฟล์ — ควรมีข้อมูลย้อนหลังยาวพอ) · Old Customer Old Product (OCOP) = ลูกค้าเก่าที่เหลือ", True, ["Type"]),
             ("tier_min", "MIN Margin ของแต่ละ Tier", "Margin ≥ MIN ของ Tier ไหน ได้ Tier สูงสุดนั้น; ต่ำกว่า LOW = BELOW LOW",
              True, ["Tier"]),
             ("new_product", "New Product (Flat rate ต่อ Item)", "Item ที่อยู่ในตารางนี้ได้ % ตามตาราง (ยังต้องผ่าน MIN ของ LOW)",
@@ -164,11 +166,11 @@ def reset_settings(code):
 # ---------------------------------------------------------------- helpers
 def _num(v, what):
     if v is None or (isinstance(v, float) and v != v) or str(v).strip() == "":
-        raise SystemExit(f"❌ ยังไม่ได้กรอก: {what}")
+        raise SystemExit(t("❌ ยังไม่ได้กรอก: {what}", what=what))
     try:
         return float(str(v).replace(",", "").rstrip("%"))
     except ValueError:
-        raise SystemExit(f"❌ ค่าไม่ใช่ตัวเลข: {what} = {v}")
+        raise SystemExit(t("❌ ค่าไม่ใช่ตัวเลข: {what} = {v}", what=what, v=v))
 
 
 def _pct(v, what):
@@ -182,10 +184,10 @@ def _tiers(rows, label):
         rate = r.get("Commission (%)")
         if (lo is None or str(lo).strip() == "") and (rate is None or str(rate).strip() == ""):
             continue
-        out.append((_num(lo, f"{label} แถว {i} ยอดขาย"), _pct(rate, f"{label} แถว {i} Commission %")))
+        out.append((_num(lo, t("{label} แถว {i} ยอดขาย", label=label, i=i)), _pct(rate, t("{label} แถว {i} Commission %", label=label, i=i))))
     out.sort()
     if len({lo for lo, _ in out}) != len(out):
-        raise SystemExit(f"❌ {label}: มียอดขั้นต่ำซ้ำกัน")
+        raise SystemExit(t("❌ {label}: มียอดขั้นต่ำซ้ำกัน", label=label))
     return out
 
 
@@ -211,7 +213,7 @@ def compute(code, sales_path, cfg, tables, year=None, eligible=None):
     elif code in ("SAS", "CM", "DAP UV"):
         res = _compute_generic(code, sales_path, cfg, tables, year, eligible)
     else:
-        raise SystemExit(f"❌ ยังไม่มีกฎการคำนวณของ {code}")
+        raise SystemExit(t("❌ ยังไม่มีกฎการคำนวณของ {code}", code=code))
     res["settings"] = [(table_specs(code)[i][1], tables[k]) for i, (k, *_r) in enumerate(table_specs(code))]
     if eligible is not None:
         res["settings"].append(("Saleman ที่มีสิทธิ์รับ Commission",
@@ -227,9 +229,9 @@ def cbg_from_tables(tables):
         for r in tables["type_tier"]:
             ty = str(r["Type"]).upper()
             rates[ty] = _pct(r.get(f"{name} (%)"), f"{ty} / {name}")
-        tiers.append({"name": name, "min": _pct(mn, f"MIN ของ {name}"), "rates": rates})
+        tiers.append({"name": name, "min": _pct(mn, t("MIN ของ {name}", name=name)), "rates": rates})
     if len({t["min"] for t in tiers}) != len(tiers):
-        raise SystemExit("❌ MIN Margin ของแต่ละ Tier ต้องไม่ซ้ำกัน")
+        raise SystemExit(t("❌ MIN Margin ของแต่ละ Tier ต้องไม่ซ้ำกัน"))
     newp = {}
     for i, r in enumerate(tables.get("new_product") or [], 1):
         item = str(r.get("Item No.") or "").strip()
@@ -237,9 +239,9 @@ def cbg_from_tables(tables):
         if not item and (rate is None or str(rate).strip() == "" or rate != rate):
             continue
         if not item:
-            raise SystemExit(f"❌ New Product แถว {i}: มี % แต่ไม่มี Item No.")
+            raise SystemExit(t("❌ New Product แถว {i}: มี % แต่ไม่มี Item No.", i=i))
         if item.upper() in newp:
-            raise SystemExit(f"❌ New Product: Item {item} ซ้ำ")
+            raise SystemExit(t("❌ New Product: Item {item} ซ้ำ", item=item))
         newp[item.upper()] = _pct(rate, f"New Product {item}")
     return tiers, newp
 
@@ -249,11 +251,11 @@ def _compute_generic(code, sales_path, cfg, tables, year, eligible):
     warnings = []
     rows, header = core.load_sales(sales_path, cols, cfg.get("delimiter"))
     if not rows:
-        raise SystemExit("❌ ไม่มียอดขายในไฟล์")
+        raise SystemExit(t("❌ ไม่มียอดขายในไฟล์"))
     year = year or max(r["date"].year for r in rows)
     rows = [r for r in rows if r["date"].year == year]
     if not rows:
-        raise SystemExit(f"❌ ไม่มียอดขายของปี {year} ในไฟล์")
+        raise SystemExit(t("❌ ไม่มียอดขายของปี {year} ในไฟล์", year=year))
 
     def col(key, default):
         name = cols.get(key, default)
@@ -265,8 +267,8 @@ def _compute_generic(code, sales_path, cfg, tables, year, eligible):
     paid_col = pay.get("paid_date_column")
     paid_col = paid_col if paid_col in header else None
     if not paid_col:
-        warnings.append("ยังไม่มีคอลัมน์วันที่รับชำระในไฟล์ — คิดจากยอด Invoice ทั้งหมด "
-                        "(เครื่องจักรแสดงรอบจ่ายเป็น 'รอข้อมูลชำระ')")
+        warnings.append(Msg("ยังไม่มีคอลัมน์วันที่รับชำระในไฟล์ — คิดจากยอด Invoice ทั้งหมด "
+                            "(เครื่องจักรแสดงรอบจ่ายเป็น 'รอข้อมูลชำระ')"))
     approve_col = pay.get("md_approval_column")
     approve_col = approve_col if approve_col in header else None
 
@@ -302,7 +304,7 @@ def _compute_generic(code, sales_path, cfg, tables, year, eligible):
     if code == "SAS":
         rates = {str(r["กลุ่ม"]).upper(): _pct(r.get("Commission (%)"), f"SAS {r['กลุ่ม']}") for r in tables["rates"]}
         if not pclass_col:
-            raise SystemExit("❌ ไม่พบคอลัมน์ Product Class (P-class) ในไฟล์")
+            raise SystemExit(t("❌ ไม่พบคอลัมน์ Product Class (P-class) ในไฟล์"))
         for d in active:
             finish(d, d["group"], rates[d["group"]])
 
@@ -313,18 +315,18 @@ def _compute_generic(code, sales_path, cfg, tables, year, eligible):
 
     elif code == "CM":
         m = tables["material"][0]
-        mat_rate = _pct(m.get("Commission (%)"), "CM วัสดุ Commission %")
-        fsa_pct = _pct(m.get("ต้องถึง % ของ FSA"), "CM % ของ FSA")
-        std = _tiers(tables["machine_std"], "เครื่องจักร Standard")
-        proj = _tiers(tables["machine_proj"], "เครื่องจักร Project")
+        mat_rate = _pct(m.get("Commission (%)"), t("CM วัสดุ Commission %"))
+        fsa_pct = _pct(m.get("ต้องถึง % ของ FSA"), t("CM % ของ FSA"))
+        std = _tiers(tables["machine_std"], t("เครื่องจักร Standard"))
+        proj = _tiers(tables["machine_proj"], t("เครื่องจักร Project"))
         fsa = {}
         for i, r in enumerate(tables.get("fsa") or [], 1):
             s, pl, mo, tg = (str(r.get("Saleman") or "").strip(), str(r.get("P-line") or "").strip(),
                              r.get("เดือน (1-12)"), r.get("FSA (บาท)"))
             if not s and not pl and (tg is None or str(tg).strip() == "" or tg != tg):
                 continue
-            mo = int(_num(mo, f"FSA แถว {i} เดือน"))
-            fsa[(s, pl.upper(), mo)] = _num(tg, f"FSA แถว {i} เป้า")
+            mo = int(_num(mo, t("FSA แถว {i} เดือน", i=i)))
+            fsa[(s, pl.upper(), mo)] = _num(tg, t("FSA แถว {i} เป้า", i=i))
 
         # เครื่องจักรที่ขายต่ำกว่า MIN Price และ MD ยังไม่อนุมัติ: ไม่ได้ Commission และไม่นับรวมยอดขั้นบันได
         def below_min_price(d):
@@ -371,12 +373,12 @@ def _compute_generic(code, sales_path, cfg, tables, year, eligible):
             else:
                 finish(d, "UNMAPPED", 0.0)
         if no_fsa:
-            warnings.append(f"ไม่มีเป้า FSA {len(no_fsa)} รายการ (Saleman × P-line × เดือน) — วัสดุในรายการเหล่านี้ได้ 0 (NO FSA)")
+            warnings.append(Msg("ไม่มีเป้า FSA {n} รายการ (Saleman × P-line × เดือน) — วัสดุในรายการเหล่านี้ได้ 0 (NO FSA)", n=len(no_fsa)))
         if not approve_col and any(d.get("tier") == "BELOW MIN PRICE" for d in rows):
-            warnings.append("ไม่พบคอลัมน์การอนุมัติของ MD — เครื่องจักรที่ขายต่ำกว่า MIN Price ได้ 0 ทั้งหมด")
+            warnings.append(Msg("ไม่พบคอลัมน์การอนุมัติของ MD — เครื่องจักรที่ขายต่ำกว่า MIN Price ได้ 0 ทั้งหมด"))
         unm = sum(1 for d in active if d["tier"] == "UNMAPPED")
         if unm:
-            warnings.append(f"มี {unm} แถวที่ P-line ขึ้นต้นด้วย 5 แต่ไม่ลงท้าย 01/02 — ได้ 0 (UNMAPPED)")
+            warnings.append(Msg("มี {n} แถวที่ P-line ขึ้นต้นด้วย 5 แต่ไม่ลงท้าย 01/02 — ได้ 0 (UNMAPPED)", n=unm))
 
     # ---- รอบจ่าย ----
     for d in rows:
@@ -397,7 +399,7 @@ def _compute_generic(code, sales_path, cfg, tables, year, eligible):
     w = core.no_saleman_warning(rows)
     if w:
         warnings.append(w)
-    return _result(rows, header, cfg, year, warnings, title=f"{code} — Commission ปี {year} (ตามเดือน Invoice)")
+    return _result(rows, header, cfg, year, warnings, title=Msg("{code} — Commission ปี {year} (ตามเดือน Invoice)", code=code, year=year))
 
 
 def _group(code, d, pclass, bu):

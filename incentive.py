@@ -16,6 +16,8 @@ from pathlib import Path
 
 import yaml
 
+from i18n import Msg, t
+
 
 def load_config(path):
     with open(path, encoding="utf-8") as f:
@@ -29,7 +31,7 @@ def parse_date(s):
             return datetime.strptime(s, fmt)
         except ValueError:
             pass
-    raise ValueError(f"อ่านวันที่ไม่ได้: {s!r}")
+    raise ValueError(t("อ่านวันที่ไม่ได้: {s}", s=repr(s)))
 
 
 def row_date(r, cols):
@@ -140,8 +142,9 @@ def no_saleman_warning(detail):
     rows = [d for d in detail if d["tier"] == NO_SALEMAN]
     if not rows:
         return None
-    return (f"มี {len(rows):,} แถวที่ไม่มีรหัส Saleman (ยอดขาย ฿{sum(d['amount'] for d in rows):,.2f}) "
-            "— ไม่ได้ Commission (Tier = NO SALEMAN)")
+    return Msg("มี {n} แถวที่ไม่มีรหัส Saleman (ยอดขาย ฿{amt}) — ไม่ได้ Commission (Tier = NO SALEMAN)",
+               n=f"{len(rows):,}", amt=f"{sum(d['amount'] for d in rows):,.2f}")
+
 NEW_PRODUCT = "NEW PRODUCT"
 
 
@@ -352,9 +355,9 @@ def write_excel(path, year, lookback, month_names, names, monthly, col_total, ra
         ws.column_dimensions[get_column_letter(i)].width = 12
     ws.column_dimensions[get_column_letter(14 + off)].width = 14
     if title is None:
-        title = f"Commission ปี {year} (เช็คลูกค้า/สินค้าย้อนหลังปี {year - lookback}-{year - 1})"
-    ws.append([cell(ws, title, bold=True)])
-    ws.append([cell(ws, h, head=True) for h in ["Saleman"] + (["ชื่อ"] if has_names else []) + month_names + ["Total"]])
+        title = t("Commission ปี {year} (เช็คลูกค้า/สินค้าย้อนหลังปี {a}-{b})", year=year, a=year - lookback, b=year - 1)
+    ws.append([cell(ws, str(title), bold=True)])
+    ws.append([cell(ws, h, head=True) for h in ["Saleman"] + ([t("ชื่อ")] if has_names else []) + month_names + ["Total"]])
     for n in names:
         ws.append([cell(ws, n)] + ([cell(ws, sn.get(n, ""))] if has_names else [])
                   + [cell(ws, round(v, 2), money) for v in monthly[n]]
@@ -387,6 +390,8 @@ def write_excel(path, year, lookback, month_names, names, monthly, col_total, ra
             elif h in numeric:
                 v = to_num(vals.get(h))
                 row.append(cell(ws, v, money) if isinstance(v, float) else v)
+            elif h == "Payout Month":
+                row.append(t(vals.get(h) or ""))
             else:
                 v = vals.get(h)
                 row.append(cell_str(v) if v is not None else None)
@@ -399,16 +404,16 @@ def write_excel(path, year, lookback, month_names, names, monthly, col_total, ra
         for i in range(2, 10):
             ws.column_dimensions[get_column_letter(i)].width = 18
         for name, rows in settings:
-            ws.append([cell(ws, name, bold=True)])
+            ws.append([cell(ws, t(name), bold=True)])
             if rows:
                 cols = list(rows[0].keys())
-                ws.append([cell(ws, c, head=True) for c in cols])
+                ws.append([cell(ws, t(c), head=True) for c in cols])
                 for r in rows:
                     out = []
                     for c in cols:
                         v = r.get(c)
                         pct = "%" in c and isinstance(v, (int, float)) and not isinstance(v, bool)
-                        out.append(cell(ws, v, "0.000%") if pct else v)
+                        out.append(cell(ws, v, "0.000%") if pct else t(v) if isinstance(v, str) else v)
                     ws.append(out)
             ws.append([])
     wb.save(path)
@@ -450,27 +455,28 @@ def compute_cbg(sales_path, cfg, year, tiers, new_products, eligible=None):
     excluded = set(cfg.get("exclude_plines") or [])
     rows = [r for r in rows if r["pline"] not in excluded]
     if not rows:
-        raise SystemExit("ไม่มียอดขายให้คำนวณ (หลังตัด P-line ที่ยกเว้น)")
+        raise SystemExit(t("ไม่มียอดขายให้คำนวณ (หลังตัด P-line ที่ยกเว้น)"))
     year = year or max(r["date"].year for r in rows)
     lookback = cfg.get("lookback_years", 2)
     years_in_file = {r["date"].year for r in rows}
     missing = [y for y in range(year - lookback, year) if y not in years_in_file]
     if missing:
-        warnings.append(f"ไม่มีข้อมูลปี {missing} ในไฟล์ — ลูกค้าอาจถูกนับเป็น NC เกินจริง")
+        warnings.append(Msg("ไม่มีข้อมูลปี {missing} ในไฟล์ — ลูกค้าอาจถูกนับเป็น NC เกินจริง", missing=missing))
     start = min(r["date"] for r in rows)
     if start > add_years(datetime(year, 1, 1), -NEW_PRODUCT_YEARS):
-        warnings.append(f"ข้อมูลในไฟล์เริ่ม {start:%Y-%m-%d} — สินค้าที่ลูกค้าซื้อมาก่อนวันนั้นจะดูเหมือนซื้อครั้งแรกในไฟล์ "
-                        f"จึงอาจถูกนับเป็น OCNP เกินจริง (ควรมีข้อมูลตั้งแต่ 1 ม.ค. {year - NEW_PRODUCT_YEARS} หรือก่อนหน้า)")
+        warnings.append(Msg("ข้อมูลในไฟล์เริ่ม {start} — สินค้าที่ลูกค้าซื้อมาก่อนวันนั้นจะดูเหมือนซื้อครั้งแรกในไฟล์ "
+                            "จึงอาจถูกนับเป็น OCNP เกินจริง (ควรมีข้อมูลตั้งแต่ 1 ม.ค. {y} หรือก่อนหน้า)",
+                            start=f"{start:%Y-%m-%d}", y=year - NEW_PRODUCT_YEARS))
 
     margin_col = cfg["columns"].get("margin")
     if not margin_col or margin_col not in header:
-        raise SystemExit(f"❌ ไม่พบคอลัมน์ Margin '{margin_col}' ในไฟล์ยอดขาย")
+        raise SystemExit(t("❌ ไม่พบคอลัมน์ Margin '{c}' ในไฟล์ยอดขาย", c=margin_col))
     mtype = cfg.get("margin_type", "percent")
     nc_cfg = cfg.get("no_commission") or {}
     skip_items = {str(x).strip().upper() for x in nc_cfg.get("item_nos") or []}
     cost_col = nc_cfg.get("zero_cost_column")
     if cost_col and cost_col not in header:
-        raise SystemExit(f"❌ ไม่พบคอลัมน์ต้นทุน '{cost_col}' ในไฟล์ยอดขาย")
+        raise SystemExit(t("❌ ไม่พบคอลัมน์ต้นทุน '{c}' ในไฟล์ยอดขาย", c=cost_col))
     item_col = next((h for h in header if h.strip().lower() == "item no."), None)
 
     def no_commission(d):
@@ -483,7 +489,7 @@ def compute_cbg(sales_path, cfg, year, tiers, new_products, eligible=None):
 
     detail = classify(rows, year, lookback)
     if not detail:
-        raise SystemExit(f"❌ ไม่มียอดขายของปี {year} ในไฟล์")
+        raise SystemExit(t("❌ ไม่มียอดขายของปี {year} ในไฟล์", year=year))
     problems = []
     for d in detail:
         if not d["salesperson"]:
@@ -497,19 +503,20 @@ def compute_cbg(sales_path, cfg, year, tiers, new_products, eligible=None):
             continue
         m = to_margin(d["margin_raw"], d["amount"], mtype)
         if m is None:
-            problems.append(f"{d['date']:%Y-%m-%d} ลูกค้า {d['customer']} P-line {d['pline']}: ไม่มีค่า Margin")
+            problems.append(t("{date} ลูกค้า {cust} P-line {pline}: ไม่มีค่า Margin", date=f"{d['date']:%Y-%m-%d}",
+                              cust=d["customer"], pline=d["pline"]))
             continue
-        t = find_tier(m, tiers)
+        tier = find_tier(m, tiers)
         item = cell_str(d["raw"].get(item_col)).upper() if item_col else ""
-        if t is None:                      # ต่ำกว่า MIN ต่ำสุด — ไม่ได้ทั้ง Tier และ New Product
+        if tier is None:                      # ต่ำกว่า MIN ต่ำสุด — ไม่ได้ทั้ง Tier และ New Product
             d["tier"], d["rate"] = BELOW, 0.0
         elif item in new_products:         # สินค้าใหม่: Flat rate ตามตาราง
             d["tier"], d["rate"] = NEW_PRODUCT, new_products[item]
         else:
-            d["tier"], d["rate"] = t["name"], t["rates"][d["category"]]
+            d["tier"], d["rate"] = tier["name"], tier["rates"][d["category"]]
         d["incentive"] = round(d["amount"] * d["rate"], 2) + 0.0  # +0.0 กัน -0.0
     if problems:
-        raise SystemExit(f"❌ มี {len(problems)} แถวที่หาอัตราไม่ได้ (ตัวอย่าง):\n  " + "\n  ".join(problems[:10]))
+        raise SystemExit(t("❌ มี {n} แถวที่หาอัตราไม่ได้ (ตัวอย่าง):", n=len(problems)) + "\n  " + "\n  ".join(problems[:10]))
     for d in detail:
         d["out"] = {"Type": d["category"], "Commission Tier": d["tier"]}
     w = no_saleman_warning(detail)
