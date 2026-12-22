@@ -14,8 +14,13 @@ python incentive.py IC3051-3.txt     # file name inside data/
 ## Web app — multi-company (recommended)
 ```
 pip install -r requirements-web.txt
-APP_PASSWORD=... streamlit run app.py      # http://localhost:8501
+streamlit run app.py      # http://localhost:8501
 ```
+**Login: CBG ID** (`auth.py`). Users need the `sale-incentive-user` role. Copy `.streamlit/secrets.example.toml`
+to `.streamlit/secrets.toml` and fill it in; without it nobody gets in. Needs Streamlit 1.65+ (Python 3.10+).
+Local development without login:
+`SALE_INCENTIVE_DEV=1 streamlit run app.py --server.address localhost`
+
 1. **Select company** — CBG / SAS / CM / DAP UV / SC (Silkcut uses the CBG rules).
 2. **Check / edit the rate tables** (defaults pre-filled). Edits apply to this run;
    "บันทึกเป็นค่า default" saves them to `data/company_settings/<company>.json` (not in git).

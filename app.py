@@ -1,12 +1,11 @@
 """หน้าเว็บคำนวณ Sales Commission (หลายบริษัท)
 
 รัน:  streamlit run app.py
-ตั้งรหัสผ่าน (แนะนำ): ตั้ง environment variable APP_PASSWORD ก่อนรัน
+เข้าระบบด้วย CBG ID: ตั้งค่าใน .streamlit/secrets.toml (ดู auth.py)
 """
 import hashlib
 import io
 import math
-import os
 import tempfile
 from collections import Counter
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+import auth
 import companies
 import incentive as core
 import theme
@@ -59,30 +59,6 @@ RULE_HELP = {
 RULE_HELP["SC"] = RULE_HELP["CBG"]  # Silkcut ใช้กฎเดียวกับ CBG
 
 
-def check_password():
-    pw = os.environ.get("APP_PASSWORD")
-    if not pw or st.session_state.get("authed"):
-        return True
-    st.markdown("<style>section[data-testid='stSidebar'],[data-testid='collapsedControl']{display:none}</style>",
-                unsafe_allow_html=True)
-    _, mid, _ = st.columns([1, 1.1, 1])
-    with mid:
-        st.write("")
-        st.write("")
-        with st.container(border=False, key="card_login"):
-            theme.login_head("Sales Commission", "ระบบคำนวณค่าคอมมิชชั่นพนักงานขาย")
-            with st.form("login", border=False):
-                entered = st.text_input("รหัสผ่าน", type="password", placeholder="ใส่รหัสผ่าน")
-                ok = st.form_submit_button("เข้าสู่ระบบ", type="primary", use_container_width=True)
-            if ok:
-                if entered == pw:
-                    st.session_state["authed"] = True
-                    st.rerun()
-                st.error("รหัสผ่านไม่ถูกต้อง")
-        theme.footer()
-    return False
-
-
 def clean(records):
     """DataFrame records -> list ของ dict (NaN -> None, ตัด whitespace)"""
     out = []
@@ -124,8 +100,7 @@ def tier_label(t):
     return f"{'○' if t in ZERO_TIERS else '●'} {t}"
 
 
-if not check_password():
-    st.stop()
+user_name = auth.require_login()
 
 cfg = core.load_config(APP_DIR / "config.yaml")
 
@@ -137,6 +112,7 @@ code = st.sidebar.radio("บริษัท", list(companies.COMPANIES), label_v
                         format_func=lambda c: companies.COMPANY_NAMES.get(c, c))
 theme.side_label("วิธีคิด")
 theme.side_help(RULE_HELP.get(code, ""))
+auth.sidebar_user(user_name)
 
 # ---------------------------------------------------------------- page head
 head_l, head_r = st.columns([3, 2], vertical_alignment="bottom")
