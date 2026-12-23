@@ -21,7 +21,7 @@ import theme
 from i18n import t
 
 APP_DIR = Path(__file__).resolve().parent
-st.set_page_config(page_title="Sales Commission | Chaiyaboon", page_icon="🔴", layout="wide",
+st.set_page_config(page_title="Sales Commission | Chaiyaboon", page_icon=str(APP_DIR / "assets" / "cbg-favicon.png") if (APP_DIR / "assets" / "cbg-favicon.png").exists() else "🔴", layout="wide",
                    initial_sidebar_state="expanded")
 theme.apply()
 
